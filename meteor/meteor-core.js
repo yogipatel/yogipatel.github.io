@@ -11,7 +11,7 @@ export const DEFAULTS = {
   craters: 1.0,       // crater count multiplier
   craterDepth: 1.0,   // crater depth multiplier
   rockThick: 5.5,     // mm, typical rock shell thickness
-  boltCount: 5, boltSegs: 8, segLen: 0.26, zig: 0.5, forks: 1, forkSegs: 3,
+  boltCount: 7, boltSegs: 8, segLen: 0.26, zig: 0.5, forks: 1.25, forkSegs: 3,
   boltWidth: 7.5,     // mm at the surface
   crackDepth: 1.6,    // mm of rock at the crack edge
   bevel: 5,           // mm, how far the surface slopes down toward a crack
@@ -19,6 +19,7 @@ export const DEFAULTS = {
   shell: 1.2,         // mm, red / orange shell thickness
   clearance: 0.2,     // mm gap between nested parts
   overhang: 45,       // deg, steepest overhang allowed on a crack's upper wall (90 = no limit)
+  supportFree: 1,     // 1: cracks only run toward the equator, forks branch downward, cracks never cross
 };
 
 const TH = 50 * Math.PI / 180, SIN_TH = Math.sin(TH), TAN_TH = Math.tan(TH);
@@ -124,24 +125,37 @@ function hemisphere(sub, top) {
 // ---------------------------------------------------------------- bolts
 function makeBolts(p, R) {
   const rng = mulberry(p.boltSeed * 7919 + 13);
-  const bolt = (start, heading, nseg, len, zig) => {
+  const lim = Math.sin(Math.min(90, p.overhang) * Math.PI / 180), FLOW_MAX = 72 * Math.PI / 180;
+  // Each half prints dome-up from the equator, so "down" is toward the equator. With `flow` set (+1 north,
+  // -1 south) a crack's latitude only ever moves one way: it can zigzag sideways but never dips and climbs
+  // back, which is what leaves a tooth of rock hanging in mid-air.
+  const zMonotone = (a, b, flow) => { let prev = a[2];
+    for (const t of [0.25, 0.5, 0.75, 1]) { const z = norm(add(scale(a, 1 - t), b, t))[2]; if ((z - prev) * flow < 0) return false; prev = z; }
+    return true; };
+  const bolt = (start, heading, nseg, len, zig, flow = 0, stayInHalf = false) => {
     let pt = norm(start), base = norm(add(heading, pt, -dot(heading, pt))), sign = rng() < 0.5 ? -1 : 1;
-    const pts = [pt];
+    const pts = [pt], z0 = pt[2];
     for (let i = 0; i < nseg; i++) {
       let d = rot(base, pt, sign * rng.range(zig * 0.7, zig * 1.3)); sign = -sign;
-      const L = rng.range(len * 0.8, len * 1.2);
-      let np = norm(add(scale(pt, Math.cos(L)), d, Math.sin(L)));
+      const L = rng.range(len * 0.8, len * 1.2), step = (dir) => norm(add(scale(pt, Math.cos(L)), dir, Math.sin(L)));
+      let np = step(d);
       // Printed dome-up, a crack's upper wall is a ceiling unless the crack runs steeply enough.
       // The wall is the plane through the centre and the segment, so its tilt is the z part of p x np.
-      const lim = Math.sin(Math.min(90, p.overhang) * Math.PI / 180);
-      if (lim < 0.999 && Math.abs(pt[2]) < 0.995 && Math.abs(norm(cross(pt, np))[2]) > lim) {
-        const e = norm(cross([0, 0, 1], pt)), m = cross(pt, e), sa = dot(d, m) < 0 ? -1 : 1, sb = dot(d, e) < 0 ? -1 : 1;
-        for (let a = Math.atan2(Math.abs(dot(d, e)), Math.abs(dot(d, m))); a > 0; a -= 0.01) {
-          d = add(scale(m, sa * Math.cos(a)), e, sb * Math.sin(a));
-          np = norm(add(scale(pt, Math.cos(L)), d, Math.sin(L)));
-          if (Math.abs(norm(cross(pt, np))[2]) <= lim) break;
+      const ok = (q) => (lim >= 0.999 || Math.abs(norm(cross(pt, q))[2]) <= lim) && (!flow || zMonotone(pt, q, flow));
+      if (!ok(np)) {
+        if (Math.abs(pt[2]) > 0.995) { if (flow) break; } else {
+          const e = norm(cross([0, 0, 1], pt)), m = cross(pt, e), sa = flow || (dot(d, m) < 0 ? -1 : 1), sb = dot(d, e) < 0 ? -1 : 1;
+          let a = Math.atan2(Math.abs(dot(d, e)), dot(d, m) * sa); if (flow) a = Math.min(a, FLOW_MAX);
+          for (; a > -0.005; a -= 0.01) { d = add(scale(m, sa * Math.cos(Math.max(0, a))), e, sb * Math.sin(Math.max(0, a))); np = step(d); if (ok(np)) break; }
+          if (!ok(np)) break;
         }
-        if (Math.abs(norm(cross(pt, np))[2]) > lim) { d = scale(m, sa); np = norm(add(scale(pt, Math.cos(L)), d, Math.sin(L))); }
+      }
+      if (stayInHalf && Math.sign(np[2]) !== Math.sign(z0)) break;
+      if (flow) {   // stop before running over the far pole, and drift the general heading toward the flow
+        if (Math.sign(np[2]) !== Math.sign(z0) && Math.abs(np[2]) > 0.93) break;
+        const e = norm(cross([0, 0, 1], np)), m = cross(np, e);
+        base = norm(add(scale(rot(base, norm(cross(pt, np)), L), 0.7), m, 0.3 * flow));
+        pt = np; base = norm(add(base, pt, -dot(base, pt))); pts.push(pt); continue;
       }
       base = rot(base, norm(cross(pt, np)), L); pt = np; base = norm(add(base, pt, -dot(base, pt))); pts.push(pt);
     }
@@ -156,15 +170,18 @@ function makeBolts(p, R) {
   for (let i = 0; i < NB; i++) {
     const phi = Math.acos(1 - 2 * (i + 0.5) / NB), th = Math.PI * (1 + Math.sqrt(5)) * (i + 0.5);
     const s = rot(rot([Math.cos(th) * Math.sin(phi), Math.sin(th) * Math.sin(phi), Math.cos(phi)], ax, ang), ax2, ang2);
-    const pts = bolt(s, cross(s, rng.dir()), Math.max(2, Math.round(p.boltSegs + rng.range(-1.5, 1.5))), p.segLen, p.zig);
-    const w = taper(pts.length, true); all.push({ pts, w });
+    const flow = p.supportFree ? (s[2] > 0 ? -1 : 1) : 0, me = all.length;
+    const pts = bolt(s, cross(s, rng.dir()), Math.max(2, Math.round(p.boltSegs + rng.range(-1.5, 1.5))), p.segLen, p.zig, flow);
+    if (pts.length < 2) continue;
+    const w = taper(pts.length, true); all.push({ pts, w, parent: -1 });
     const nf = Math.floor(p.forks) + (rng() < p.forks % 1 ? 1 : 0);
     for (let f = 0; f < nf && pts.length > 2; f++) {
       const i2 = rng.int(1, pts.length - 2), q = pts[i2];
       let fwd = norm(add(pts[i2 + 1], pts[i2 - 1], -1)); fwd = norm(add(fwd, q, -dot(fwd, q)));
+      // a fork branches downward (toward the equator) so the wedge between it and the main crack sits point-up
       const fp = bolt(q, rot(fwd, q, (rng() < 0.5 ? -1 : 1) * rng.range(0.6, 1.1)),
-        Math.max(1, Math.round(p.forkSegs + rng.range(-1, 1))), p.segLen * 0.7, p.zig);
-      all.push({ pts: fp, w: taper(fp.length, false).map(x => x * w[i2] * 0.7) });
+        Math.max(1, Math.round(p.forkSegs + rng.range(-1, 1))), p.segLen * 0.7, p.zig, p.supportFree ? (q[2] > 0 ? -1 : 1) : 0, !!p.supportFree);
+      if (fp.length >= 2) all.push({ pts: fp, w: taper(fp.length, false).map(x => x * w[i2] * 0.7), parent: me });
     }
   }
   // Prune on a lat/long grid: a bolt stops before it would fence off a loose chip in either half.
@@ -172,12 +189,14 @@ function makeBolts(p, R) {
   for (let i = 0; i < NLAT; i++) for (let j = 0; j < NLON; j++) {
     const la = (i + 0.5 - 90) * Math.PI / 180, lo = j * Math.PI / 180;
     G.set([Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)], (i * NLON + j) * 3); }
-  const segCells = (a, b, hw) => { const d = add(b, a, -1), dd = dot(d, d), cells = [];
-    for (let c = 0; c < NLAT * NLON; c++) { if (mask[c]) continue;
+  const owner = new Int32Array(NLAT * NLON).fill(-1);
+  const segCells = (a, b, hw, me, allowed) => { const d = add(b, a, -1), dd = dot(d, d), cells = []; let hit = -1;
+    for (let c = 0; c < NLAT * NLON; c++) {
       const x = G[c * 3] - a[0], y = G[c * 3 + 1] - a[1], z = G[c * 3 + 2] - a[2];
       let t = (x * d[0] + y * d[1] + z * d[2]) / dd; t = t < 0 ? 0 : t > 1 ? 1 : t;
-      if (Math.hypot(x - t * d[0], y - t * d[1], z - t * d[2]) < hw) cells.push(c); }
-    return cells; };
+      if (Math.hypot(x - t * d[0], y - t * d[1], z - t * d[2]) >= hw) continue;
+      if (!mask[c]) cells.push(c); else if (owner[c] !== me && owner[c] !== allowed) hit = owner[c]; }
+    return { cells, hit }; };
   const seen = new Int32Array(NLAT * NLON); let stamp = 0; const stack = new Int32Array(NLAT * NLON);
   const connected = () => {
     for (const [i0, i1] of [[90, 180], [0, 90]]) {
@@ -193,16 +212,26 @@ function makeBolts(p, R) {
     }
     return true;
   };
-  const kept = [];
-  for (const { pts, w } of all) {
+  const kept = [], crossings = new Set(), keptLen = new Map();
+  all.forEach(({ pts, w, parent }, me) => {
     const kp = [pts[0]], kw = [w[0]];
     for (let i = 0; i < pts.length - 1; i++) {
-      const cells = segCells(pts[i], pts[i + 1], 0.5 * 1.25 * p.boltWidth * Math.max(w[i], w[i + 1]) / R + 0.012);
-      for (const c of cells) mask[c] = 1;
-      if (!connected()) { for (const c of cells) mask[c] = 0; break; }
+      const { cells, hit } = segCells(pts[i], pts[i + 1], 0.5 * 1.25 * p.boltWidth * Math.max(w[i], w[i + 1]) / R + 0.012, me, i === 0 ? parent : -2);
+      if (hit >= 0 && p.supportFree) break;          // crossing another crack leaves a wedge hanging point-down
+      for (const c of cells) { mask[c] = 1; owner[c] = me; }
+      if (!connected()) { for (const c of cells) { mask[c] = 0; owner[c] = -1; } break; }
+      if (hit >= 0) crossings.add(Math.min(me, hit) + ':' + Math.max(me, hit));
       kp.push(pts[i + 1]); kw.push(w[i + 1]);
     }
-    if (kp.length >= 2) { kw[kw.length - 1] = Math.min(kw[kw.length - 1], 0.1); kept.push({ pts: kp, w: kw }); }
+    if (kp.length >= 2) { kw[kw.length - 1] = Math.min(kw[kw.length - 1], 0.1); kept.push({ pts: kp, w: kw, parent, me }); keptLen.set(me, kp.length); }
+  });
+  // Spots that will start in mid-air when printed: a crack that dips and climbs back (a V), a fork that
+  // branches upward, and two cracks crossing. Heights are |z| because each half prints from the equator.
+  const onBed = 0.6 / R; let spots = crossings.size;
+  for (const { pts, parent } of kept) {
+    for (let i = 1; i < pts.length - 1; i++) { const z = Math.abs(pts[i][2]);
+      if (z > onBed && z < Math.abs(pts[i - 1][2]) && z < Math.abs(pts[i + 1][2]) && Math.sign(pts[i - 1][2]) === Math.sign(pts[i + 1][2])) spots++; }
+    if (parent >= 0 && keptLen.has(parent) && Math.abs(pts[1][2]) > Math.abs(pts[0][2]) && Math.sign(pts[1][2]) === Math.sign(pts[0][2])) spots++;
   }
   // alignment key goes where the equator is clearest of bolts
   const clear = new Uint8Array(NLON);
@@ -215,7 +244,7 @@ function makeBolts(p, R) {
     const a = pts[i], b = pts[i + 1], d = add(b, a, -1);
     segs.push([a[0], a[1], a[2], d[0], d[1], d[2], dot(d, d), 0.5 * p.boltWidth * w[i] / R, 0.5 * p.boltWidth * (w[i + 1] - w[i]) / R]);
   }
-  return { segs, count: kept.length, keyLon: bestJ * Math.PI / 180 };
+  return { segs, count: kept.length, spots, keyLon: bestJ * Math.PI / 180 };
 }
 // distance (in radians, roughly) from each direction to the nearest crack edge; negative inside a crack
 function boltDistance(verts, segs) {
@@ -330,7 +359,7 @@ export function generate(params, detail = 6, innerDetail = Math.min(detail, 6)) 
   }
   const lo = [0, 1, 2].map(j => Math.min(...parts.filter(q => q.layer === 0).map(q => q.lo[j])));
   const hi = [0, 1, 2].map(j => Math.max(...parts.filter(q => q.layer === 0).map(q => q.hi[j])));
-  return { parts, params: p, info: { bolts: bolts.count, chipsRemoved: removed, extents: [0, 1, 2].map(j => hi[j] - lo[j]),
+  return { parts, params: p, info: { bolts: bolts.count, supportSpots: bolts.spots, chipsRemoved: removed, extents: [0, 1, 2].map(j => hi[j] - lo[j]),
     bridge: 2 * (1 / SIN_TH - T_RATIO) * TAN_TH * Rcav } };
 }
 

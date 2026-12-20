@@ -137,6 +137,7 @@ const CONTROLS = {
     ['boltWidth', 'Width', 3, 14, 0.1, 'mm'],
     ['crackDepth', 'Depth at the edge', 0.8, 5, 0.1, 'mm', 'Rock left standing beside each crack'],
     ['bevel', 'Slope into the crack', 0, 14, 0.5, 'mm', '0 gives sheer walls and deeper cracks'],
+    ['supportFree', 'Support-free cracks', 0, 1, 1, 'toggle', 'Cracks only run downhill toward the middle seam, like lightning, so no rock hangs in mid-air. Off allows wilder cracks that need a few supports'],
     ['overhang', 'Steepest crack overhang', 30, 90, 1, '°', 'Keeps sideways cracks steep enough to print without supports. 90 turns it off'],
   ],
   'g-fit': [
@@ -146,13 +147,20 @@ const CONTROLS = {
   ],
 };
 const state = { params: { ...DEFAULTS }, colors: { ...COLORS0 }, explode: 0, spin: true };
-const fmt = (k, v, step, unit) => unit === '%' ? Math.round(v * 100) + '%' : (+v).toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0) + (unit === 'x' ? '×' : unit === '°' ? '°' : unit ? ' ' + unit : '');
+const fmt = (k, v, step, unit) => unit === 'toggle' ? (v ? 'on' : 'off') : unit === '%' ? Math.round(v * 100) + '%' : (+v).toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0) + (unit === 'x' ? '×' : unit === '°' ? '°' : unit ? ' ' + unit : '');
 
 // ---------------------------------------------------------------- controls
 for (const [group, rows] of Object.entries(CONTROLS)) for (const [k, label, min, max, step, unit, hint] of rows) {
   const row = document.createElement('div'); row.className = 'row';
   const l = document.createElement('label'); l.htmlFor = 'p-' + k; l.textContent = label;
   const o = document.createElement('output'); o.id = 'o-' + k; o.htmlFor = 'p-' + k;
+  if (unit === 'toggle') {
+    const i = Object.assign(document.createElement('input'), { type: 'checkbox', id: 'p-' + k });
+    i.addEventListener('change', () => { state.params[k] = i.checked ? 1 : 0; o.textContent = fmt(k, state.params[k], step, unit); rebuild(true); });
+    l.prepend(i); l.className = 'toggle'; row.append(l, o);
+    if (hint) { const h = document.createElement('div'); h.className = 'hint'; h.textContent = hint; row.append(h); }
+    $(group).append(row); continue;
+  }
   const i = Object.assign(document.createElement('input'), { type: 'range', id: 'p-' + k, min, max, step });
   i.addEventListener('input', () => { state.params[k] = +i.value; o.textContent = fmt(k, +i.value, step, unit); rebuild(false); });
   i.addEventListener('change', () => rebuild(true));
@@ -161,7 +169,7 @@ for (const [group, rows] of Object.entries(CONTROLS)) for (const [k, label, min,
   $(group).append(row);
 }
 function syncControls() {
-  for (const rows of Object.values(CONTROLS)) for (const [k, , , , step, unit] of rows) { $('p-' + k).value = state.params[k]; $('o-' + k).textContent = fmt(k, state.params[k], step, unit); }
+  for (const rows of Object.values(CONTROLS)) for (const [k, , , , step, unit] of rows) { if (unit === 'toggle') $('p-' + k).checked = !!state.params[k]; else $('p-' + k).value = state.params[k]; $('o-' + k).textContent = fmt(k, state.params[k], step, unit); }
   for (const id of Object.keys(COLORS0)) $('c-' + id).value = state.colors[id];
   $('explode').value = state.explode; $('spin').checked = state.spin;
 }
@@ -267,6 +275,8 @@ function stats(res) {
   const [x, y, z] = res.info.extents;
   chip([b(`${x.toFixed(0)} × ${y.toFixed(0)} × ${z.toFixed(0)} mm`)]);
   chip([b(String(res.info.bolts)), res.info.bolts === 1 ? 'crack branch' : 'crack branches']);
+  const n = res.info.supportSpots, warn = document.createElement('span'); warn.className = 'dot'; warn.style.background = n ? '#ff9a7a' : '#7fd38a';
+  chip([warn, n ? b(String(n)) : b('No'), n === 1 ? 'spot needs support' : 'spots need support']);
   for (const L of LAYERS) {
     const cm3 = res.parts.filter((p) => p.id === L.id).reduce((s, p) => s + p.volume, 0) / 1000;
     const grams = cm3 * PLA_DENSITY * (L.id === 'rock' ? 0.6 : 1);
