@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meteor forge</title>
+<meta name="claude:search" content="A generator for a 3D-printable glowing meteor. Drag sliders to change the rock's size, lumpiness, craters and its zigzag lightning cracks, and watch a live 3D preview turn. It exports eight support-free STL parts: a rock shell over nested dark red, orange and yellow layers that show through the cracks. Dark space-themed tool with a control panel beside a 3D viewport.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bowlby+One&family=Martian+Mono:wght@300..600&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* One visual world: a dark workshop lit by the rock's own glow. Viewport left, control bench right. */
+  --void: #12100e; --bench: #1c1815; --ridge: #2c2621; --ash: #a39585; --chalk: #f2e8da;
+  --bolt: #ffc21a; --ember: #ff7a1a;
+  --display: "Bowlby One", "Arial Black", Impact, sans-serif;
+  --mono: "Martian Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--void); color: var(--chalk); font: 400 12px/1.5 var(--mono); display: grid; grid-template-columns: minmax(0, 1fr) 348px; }
+#stage { position: relative; min-height: 0; overflow: hidden;
+  background: radial-gradient(ellipse at 50% 46%, #3a2a17 0%, #1d1711 38%, var(--void) 72%); }
+#stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.overlay { position: absolute; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; pointer-events: none; }
+.overlay > * { pointer-events: auto; }
+#viewbar { top: 14px; left: 16px; right: 16px; }
+#stats { bottom: 14px; left: 16px; right: 16px; }
+.chip { background: #12100ecc; border: 1px solid var(--ridge); border-radius: 999px; padding: 5px 11px; display: inline-flex; gap: 7px; align-items: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.chip b { font-weight: 500; color: var(--chalk); } .chip { color: var(--ash); }
+.dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+#busy { color: var(--bolt); visibility: hidden; } #busy.on { visibility: visible; }
+#bench { background: var(--bench); border-left: 1px solid var(--ridge); overflow-y: auto; padding: 20px 18px 28px; display: flex; flex-direction: column; gap: 20px; }
+h1 { font: 400 30px/1 var(--display); margin: 0; letter-spacing: .01em; color: var(--bolt); text-wrap: balance;
+  text-shadow: 2px 2px 0 var(--ember), 4px 4px 0 #7a1010; }
+.lede { color: var(--ash); margin: 10px 0 0; }
+section { display: flex; flex-direction: column; gap: 9px; }
+h2 { font: 500 11px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--ember); margin: 0 0 2px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: baseline; }
+.row label { color: var(--chalk); } .row output { color: var(--bolt); font-variant-numeric: tabular-nums; }
+.row input[type=range] { grid-column: 1 / -1; }
+.hint { grid-column: 1 / -1; color: var(--ash); font-size: 10.5px; margin-top: -1px; }
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 18px; background: transparent; margin: 0; cursor: pointer; }
+input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--ridge); }
+input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--ridge); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 3px; background: var(--bolt); border: 0; transform: rotate(45deg); }
+input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 3px; background: var(--bolt); border: 0; transform: rotate(45deg); }
+button { font: 500 11.5px/1 var(--mono); color: var(--chalk); background: var(--ridge); border: 1px solid #40372f; border-radius: 6px; padding: 8px 10px; cursor: pointer; }
+button:hover { border-color: var(--ember); } button:disabled { opacity: .45; cursor: default; }
+button.small { padding: 5px 8px; font-size: 10.5px; }
+button.go { background: var(--bolt); color: #201400; border-color: var(--bolt); font-weight: 600; padding: 12px; font-size: 12.5px; }
+button.go:hover { background: #ffd451; }
+:focus-visible { outline: 2px solid var(--bolt); outline-offset: 2px; }
+.btns { display: flex; gap: 8px; flex-wrap: wrap; } .btns > * { flex: 1 1 auto; }
+.swatches { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.swatches label { display: flex; flex-direction: column; gap: 4px; color: var(--ash); font-size: 10.5px; }
+input[type=color] { width: 100%; height: 30px; padding: 0; border: 1px solid #40372f; border-radius: 6px; background: none; cursor: pointer; }
+.code { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; }
+.code input { min-width: 0; font: 500 12px/1 var(--mono); color: var(--bolt); background: var(--void); border: 1px solid #40372f; border-radius: 6px; padding: 7px 9px; letter-spacing: .04em; }
+.code input.bad { border-color: #ff9a7a; }
+section > .hint { color: var(--ash); font-size: 10.5px; }
+.toggle { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.chip input[type=range] { width: 110px; }
+#note { color: var(--ash); min-height: 1.5em; margin: 0; } #note.bad { color: #ff9a7a; }
+@media (max-width: 760px) {
+  html, body { height: auto; } body { grid-template-columns: minmax(0, 1fr); }
+  #stage { height: 58vh; min-height: 320px; } #bench { border-left: 0; border-top: 1px solid var(--ridge); overflow: visible; }
+}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="view" aria-label="3D preview of the meteor. Drag to turn it, scroll or pinch to zoom."></canvas>
+  <div class="overlay" id="viewbar">
+    <label class="chip">Pull apart <input type="range" id="explode" min="0" max="1" step="0.01" value="0"></label>
+    <label class="chip toggle"><input type="checkbox" id="spin" checked> Spin</label>
+    <span class="chip" id="busy">sharpening</span>
+  </div>
+  <div class="overlay" id="stats"></div>
+</div>
+<aside id="bench">
+  <header>
+    <h1>Meteor forge</h1>
+    <p class="lede">Shape a glowing space rock, then export it as eight parts that print flat, without supports, one colour each.</p>
+  </header>
+  <section><h2>Meteor code</h2>
+    <div class="code">
+      <input id="code" type="text" spellcheck="false" autocomplete="off" aria-label="Meteor code" placeholder="Paste a meteor code">
+      <button id="copyCode" class="small">Copy</button><button id="loadCode" class="small">Load</button>
+    </div>
+    <div class="hint">The same code always rebuilds the same meteor, including its colours.</div>
+    <div class="btns">
+      <button id="rerollBolts">New cracks</button><button id="rerollRock">New rock</button><button id="surprise">Surprise me</button>
+    </div>
+  </section>
+  <section id="g-rock"><h2>Rock</h2></section>
+  <section id="g-bolts"><h2>Cracks</h2></section>
+  <section id="g-fit"><h2>Glow layers and fit</h2></section>
+  <section><h2>Filament colours</h2>
+    <div class="swatches">
+      <label>Rock <input type="color" id="c-rock"></label><label>Red <input type="color" id="c-red"></label>
+      <label>Orange <input type="color" id="c-orange"></label><label>Core <input type="color" id="c-yellow"></label>
+    </div>
+  </section>
+  <section><h2>Print it</h2>
+    <button class="go" id="export">Download the 8 STL files (.zip)</button>
+    <p id="note"></p>
+    <div class="btns"><button id="reset" class="small">Reset everything</button></div>
+  </section>
+</aside>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { generate, toSTL, zip, readme, DEFAULTS, LAYERS, PLA_DENSITY } from './meteor-core.js';
+
+const $ = (id) => document.getElementById(id);
+const COLORS0 = { rock: '#5d554e', red: '#8c1212', orange: '#ff7a14', yellow: '#ffd21f' };
+// [key, label, min, max, step, unit, hint]
+const CONTROLS = {
+  'g-rock': [
+    ['size', 'Size across', 50, 150, 1, 'mm'],
+    ['lumpy', 'Lumpiness', 0, 0.12, 0.005, '%'],
+    ['rough', 'Roughness', 0, 2, 0.05, 'x'],
+    ['craters', 'How many craters', 0, 2.5, 0.05, 'x'],
+    ['craterDepth', 'Crater depth', 0, 2, 0.05, 'x'],
+    ['rockThick', 'Rock thickness', 3.5, 9, 0.1, 'mm'],
+  ],
+  'g-bolts': [
+    ['boltCount', 'How many', 0, 12, 1, ''],
+    ['boltSegs', 'Length', 2, 14, 1, 'zigs'],
+    ['segLen', 'Stride', 0.12, 0.45, 0.01, '', 'Distance between corners'],
+    ['zig', 'Zigzag', 0, 1, 0.02, '', '0 is nearly straight, 1 is sharp lightning'],
+    ['forks', 'Forks per crack', 0, 3, 0.25, ''],
+    ['forkSegs', 'Fork length', 1, 6, 1, 'zigs'],
+    ['boltWidth', 'Width', 3, 14, 0.1, 'mm'],
+    ['crackDepth', 'Depth at the edge', 0.8, 5, 0.1, 'mm', 'Rock left standing beside each crack'],
+    ['bevel', 'Slope into the crack', 0, 14, 0.5, 'mm', '0 gives sheer walls and deeper cracks'],
+    ['overhang', 'Steepest crack overhang', 30, 90, 1, '°', 'Keeps sideways cracks steep enough to print without supports. 90 turns it off'],
+  ],
+  'g-fit': [
+    ['edgeStep', 'Red and orange edge', 0.2, 1.2, 0.05, 'mm', 'How much of each colour shows beside the yellow'],
+    ['shell', 'Red and orange thickness', 1, 2.4, 0.1, 'mm'],
+    ['clearance', 'Gap between parts', 0.1, 0.4, 0.02, 'mm', 'Raise it if your prints fit tightly'],
+  ],
+};
+const state = { params: { ...DEFAULTS }, colors: { ...COLORS0 }, explode: 0, spin: true };
+const fmt = (k, v, step, unit) => unit === '%' ? Math.round(v * 100) + '%' : (+v).toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0) + (unit === 'x' ? '×' : unit === '°' ? '°' : unit ? ' ' + unit : '');
+
+// ---------------------------------------------------------------- controls
+for (const [group, rows] of Object.entries(CONTROLS)) for (const [k, label, min, max, step, unit, hint] of rows) {
+  const row = document.createElement('div'); row.className = 'row';
+  const l = document.createElement('label'); l.htmlFor = 'p-' + k; l.textContent = label;
+  const o = document.createElement('output'); o.id = 'o-' + k; o.htmlFor = 'p-' + k;
+  const i = Object.assign(document.createElement('input'), { type: 'range', id: 'p-' + k, min, max, step });
+  i.addEventListener('input', () => { state.params[k] = +i.value; o.textContent = fmt(k, +i.value, step, unit); rebuild(false); });
+  i.addEventListener('change', () => rebuild(true));
+  row.append(l, o, i);
+  if (hint) { const h = document.createElement('div'); h.className = 'hint'; h.textContent = hint; row.append(h); }
+  $(group).append(row);
+}
+function syncControls() {
+  for (const rows of Object.values(CONTROLS)) for (const [k, , , , step, unit] of rows) { $('p-' + k).value = state.params[k]; $('o-' + k).textContent = fmt(k, state.params[k], step, unit); }
+  for (const id of Object.keys(COLORS0)) $('c-' + id).value = state.colors[id];
+  $('explode').value = state.explode; $('spin').checked = state.spin;
+}
+for (const id of Object.keys(COLORS0)) $('c-' + id).addEventListener('input', (e) => { state.colors[id] = e.target.value; paint(); save(); showCode(); });
+$('explode').addEventListener('input', (e) => { state.explode = +e.target.value; place(); save(); });
+$('spin').addEventListener('change', (e) => { state.spin = e.target.checked; save(); });
+const seed = () => 1 + Math.floor(Math.random() * 99999);
+$('rerollBolts').onclick = () => { state.params.boltSeed = seed(); rebuild(true); };
+$('rerollRock').onclick = () => { state.params.rockSeed = seed(); rebuild(true); };
+$('surprise').onclick = () => {
+  const r = (a, b) => a + Math.random() * (b - a);
+  Object.assign(state.params, { boltSeed: seed(), rockSeed: seed(), lumpy: r(0.02, 0.1, 0.005), rough: r(0.5, 1.6, 0.05), craters: r(0.4, 2, 0.05),
+    craterDepth: r(0.6, 1.6, 0.05), boltCount: r(2, 8, 1), boltSegs: r(4, 12, 1), zig: r(0.25, 0.85, 0.02), forks: r(0, 2, 0.25), boltWidth: r(5, 10, 0.1), bevel: r(0, 9, 0.5) });
+  syncControls(); rebuild(true);
+};
+$('reset').onclick = () => { state.params = { ...DEFAULTS }; state.colors = { ...COLORS0 }; state.explode = 0; syncControls(); paint(); rebuild(true); };
+// ---------------------------------------------------------------- meteor codes
+// A code packs every setting as its slider position (plus the two seeds and the four colours) into
+// varints, written in base 32 with letters and digits only, so it also works as a #link.
+const SLIDERS = Object.values(CONTROLS).flat().map(([k, , min, max, step]) => ({ k, min, max, step }));
+const B32 = '0123456789abcdefghjkmnpqrstvwxyz', CODE_V = 1;
+const snap = ({ min, max, step }, v) => Math.max(0, Math.min(Math.round((max - min) / step), Math.round((v - min) / step)));
+const fromIdx = ({ min, step }, i) => +(min + i * step).toFixed(4);
+function normalize(p) { for (const s of SLIDERS) p[s.k] = fromIdx(s, snap(s, p[s.k]));
+  p.rockSeed = Math.max(0, Math.round(p.rockSeed)) % 1048576; p.boltSeed = Math.max(0, Math.round(p.boltSeed)) % 1048576; return p; }
+function encode() {
+  const nums = [CODE_V, state.params.rockSeed, state.params.boltSeed, ...SLIDERS.map((s) => snap(s, state.params[s.k]))], bytes = [];
+  for (let n of nums) { do { let b = n & 127; n = Math.floor(n / 128); bytes.push(n ? b | 128 : b); } while (n); }
+  for (const id of Object.keys(COLORS0)) { const h = state.colors[id].replace('#', ''); for (let i = 0; i < 6; i += 2) bytes.push(parseInt(h.slice(i, i + 2), 16) || 0); }
+  let bits = 0, acc = 0, out = '';
+  for (const b of bytes) { acc = acc << 8 | b; bits += 8; while (bits >= 5) { out += B32[acc >>> (bits - 5) & 31]; bits -= 5; } acc &= (1 << bits) - 1; }
+  if (bits) out += B32[acc << (5 - bits) & 31];
+  return 'm' + out;
+}
+function decode(code) {
+  code = String(code).trim().toLowerCase().replace(/^.*#/, '').replace(/[^0-9a-z]/g, '').replace(/^m/, '');
+  if (code.length < 10) return null;
+  const bytes = []; let bits = 0, acc = 0;
+  for (const ch of code) { const v = B32.indexOf(ch.replace(/[ilo]/g, (c) => ({ i: '1', l: '1', o: '0' })[c])); if (v < 0) return null;
+    acc = acc << 5 | v; bits += 5; if (bits >= 8) { bytes.push(acc >>> (bits - 8) & 255); bits -= 8; acc &= (1 << bits) - 1; } }
+  let pos = 0; const next = () => { let n = 0, m = 1, b; do { if (pos >= bytes.length) throw 0; b = bytes[pos++]; n += (b & 127) * m; m *= 128; } while (b & 128); return n; };
+  try {
+    if (next() !== CODE_V) return null;
+    const params = { ...DEFAULTS, rockSeed: next(), boltSeed: next() };
+    for (const s of SLIDERS) { const i = next(); if (i > Math.round((s.max - s.min) / s.step)) return null; params[s.k] = fromIdx(s, i); }
+    const colors = { ...COLORS0 };
+    if (bytes.length - pos >= 12) for (const id of Object.keys(COLORS0)) colors[id] = '#' + [0, 1, 2].map(() => bytes[pos++].toString(16).padStart(2, '0')).join('');
+    return { params, colors };
+  } catch { return null; }
+}
+function load(code, quiet) {
+  const m = decode(code); $('code').classList.toggle('bad', !m);
+  if (!m) { if (!quiet) say('That code does not look right. Check it was copied whole.', true); return false; }
+  state.params = m.params; state.colors = m.colors; syncControls(); paint(); rebuild(true); if (!quiet) say('Meteor loaded.'); return true;
+}
+function showCode() {
+  const c = encode(); if (document.activeElement !== $('code')) { $('code').value = c; $('code').classList.remove('bad'); }
+  if (location.hash !== '#' + c) try { history.replaceState(null, '', '#' + c); } catch {}
+}
+$('copyCode').onclick = async () => {
+  const c = encode(), link = /^https?:/.test(location.href) && !window.claude ? location.href.split('#')[0] + '#' + c : c;
+  try { await navigator.clipboard.writeText(link); say(link === c ? 'Code copied.' : 'Link copied.'); }
+  catch { $('code').value = c; $('code').select(); say('Copying is blocked here. The code is selected: copy it by hand.', true); }
+};
+$('loadCode').onclick = () => load($('code').value);
+$('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') load($('code').value); });
+$('code').addEventListener('keyup', (e) => { if (e.key === 'Escape') { $('code').value = encode(); $('code').classList.remove('bad'); } });
+addEventListener('hashchange', () => { const h = location.hash.slice(1); if (h && h !== encode()) load(h, true); });
+function say(text, bad = false) { $('note').textContent = text; $('note').classList.toggle('bad', bad); }
+
+// ---------------------------------------------------------------- scene
+const canvas = $('view'), stage = $('stage');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(32, 1, 1, 5000);
+const controls = new OrbitControls(camera, canvas); controls.enableDamping = true; controls.enablePan = false;
+scene.add(new THREE.HemisphereLight(0xfff1dd, 0x1a1108, 0.85));
+const key = new THREE.DirectionalLight(0xfff4e6, 2.3); key.position.set(3, 4, 2.5); scene.add(key);
+const rim = new THREE.DirectionalLight(0xff9a4a, 0.9); rim.position.set(-4, -1, -3); scene.add(rim);
+const rock = new THREE.Group(); rock.rotation.x = -Math.PI / 2; scene.add(rock);
+const mats = Object.fromEntries(LAYERS.map(({ id }) => [id, new THREE.MeshStandardMaterial(
+  id === 'rock' ? { roughness: 0.92, metalness: 0.05, side: THREE.DoubleSide } : { roughness: 0.6, emissiveIntensity: 0.55, side: THREE.DoubleSide })]));
+function paint() { for (const { id } of LAYERS) { mats[id].color.set(state.colors[id]); if (id !== 'rock') mats[id].emissive.set(state.colors[id]); } }
+let groups = [], radius = 51, framed = 0;
+function show(res) {
+  for (const g of groups) { g.traverse((o) => o.geometry?.dispose()); rock.remove(g); }
+  groups = res.parts.map((part) => {
+    const g = new THREE.Group(); g.userData = part;
+    for (const s of [part.geom.outer, part.geom.inner]) { const b = new THREE.BufferGeometry();
+      b.setAttribute('position', new THREE.BufferAttribute(s.pos, 3)); b.setIndex(new THREE.BufferAttribute(s.idx, 1)); b.computeVertexNormals();
+      g.add(new THREE.Mesh(b, mats[part.id])); }
+    const w = new THREE.BufferGeometry(); w.setAttribute('position', new THREE.BufferAttribute(part.geom.walls, 3)); w.computeVertexNormals();
+    g.add(new THREE.Mesh(w, mats[part.id])); rock.add(g); return g;
+  });
+  radius = res.params.size / 2; place();
+  if (framed !== res.params.size) { framed = res.params.size; camera.position.setLength(radius * 6.4); controls.minDistance = radius * 2; controls.maxDistance = radius * 14; }
+}
+function place() { for (const g of groups) { const p = g.userData; g.position.z = (p.top ? 1 : -1) * state.explode * radius * (2.1 - 0.55 * p.layer); } }
+function stats(res) {
+  const box = $('stats'); box.textContent = '';
+  const chip = (html) => { const c = document.createElement('span'); c.className = 'chip'; c.append(...html); box.append(c); };
+  const b = (t) => Object.assign(document.createElement('b'), { textContent: t });
+  const [x, y, z] = res.info.extents;
+  chip([b(`${x.toFixed(0)} × ${y.toFixed(0)} × ${z.toFixed(0)} mm`)]);
+  chip([b(String(res.info.bolts)), res.info.bolts === 1 ? 'crack branch' : 'crack branches']);
+  for (const L of LAYERS) {
+    const cm3 = res.parts.filter((p) => p.id === L.id).reduce((s, p) => s + p.volume, 0) / 1000;
+    const grams = cm3 * PLA_DENSITY * (L.id === 'rock' ? 0.6 : 1);
+    const d = document.createElement('span'); d.className = 'dot'; d.style.background = state.colors[L.id];
+    chip([d, L.label, b(`≈ ${Math.round(grams / 5) * 5 || '<5'} g`)]);
+  }
+}
+let pending = 0, idle = 0;
+function rebuild(final) {
+  normalize(state.params); save(); showCode(); clearTimeout(idle); cancelAnimationFrame(pending);
+  pending = requestAnimationFrame(() => {
+    try { const res = generate(state.params, final ? 6 : 5); show(res); stats(res); $('busy').classList.toggle('on', !final); }
+    catch (e) { say('That combination could not be built. Try a thicker rock or fewer cracks.', true); console.error(e); }
+    if (!final) idle = setTimeout(() => rebuild(true), 350);
+  });
+}
+function resize() { const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+new ResizeObserver(resize).observe(stage);
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+let last = performance.now();
+(function frame(now) { const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (state.spin && !still.matches) rock.rotation.z += dt * 0.25;
+  controls.update(); renderer.render(scene, camera); requestAnimationFrame(frame); })(last);
+
+// ---------------------------------------------------------------- export
+let downloads = null;
+$('export').disabled = true; say('Checking whether this view can save files…');
+const inClaude = !!window.claude?.use;
+const plainSave = { save: async ({ filename, data }) => {
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(data), download: filename });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); return { status: 'saved' }; } };
+(inClaude ? window.claude.use('downloads') : Promise.resolve(plainSave)).then((d) => {
+  downloads = d; $('export').disabled = !d;
+  say(d ? 'Exports at full detail, sized exactly as shown.' : 'Saving files is not available in this view. Open the page in Claude to export.', !d);
+}).catch(() => say('Saving files is not available in this view.', true));
+$('export').onclick = async () => {
+  $('export').disabled = true; say('Building full-detail parts…');
+  await new Promise((r) => setTimeout(r, 60));
+  try {
+    const res = generate(state.params, state.params.size > 80 ? 7 : 6);
+    const files = res.parts.map((p) => ({ name: `meteor/${p.file}_${p.top ? 'top' : 'bottom'}.stl`, data: toSTL(p) }));
+    files.push({ name: 'meteor/README.txt', data: new TextEncoder().encode(readme(res, encode())) });
+    const blob = zip(files);
+    say(`Ready: ${(blob.size / 1048576).toFixed(0)} MB.` + (inClaude ? ' Confirm the save when asked.' : ''));
+    await downloads.save({ filename: `meteor-${encode()}.zip`, data: blob });
+    say('Saved. Print every part flat face down, supports off.');
+  } catch (e) {
+    const msg = { declined: 'Save cancelled.', rate_limited: 'A save prompt is already open. Try again in a moment.', too_large: 'That file is too large to save here. Try a smaller size.',
+      host_unavailable: 'This app cannot save files. Open the page in a browser on a computer.' }[e?.code];
+    say(msg || 'The export did not finish. Try again.', !msg || e.code !== 'declined'); if (!e?.code) console.error(e);
+  }
+  $('export').disabled = false;
+};
+
+// ---------------------------------------------------------------- state that survives reloads
+function save() { try { localStorage.setItem('meteor-forge', JSON.stringify(state)); } catch {} }
+function start(saved) {
+  const fromLink = decode(location.hash.slice(1));
+  let s = saved && saved.params ? saved : fromLink ? { ...fromLink, explode: 0, spin: true } : null;
+  if (!s) try { s = JSON.parse(localStorage.getItem('meteor-forge')); } catch {}
+  if (s?.params) { for (const k of Object.keys(DEFAULTS)) if (typeof s.params[k] === 'number') state.params[k] = s.params[k];
+    Object.assign(state.colors, s.colors || {}); state.explode = +s.explode || 0; state.spin = s.spin !== false; }
+  camera.position.set(1.6, 0.75, 2.4); syncControls(); paint(); resize(); rebuild(true);
+}
+window.claude?.hot?.snapshot?.(() => state);
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+</script>
+</body>
+</html>
