@@ -280,11 +280,16 @@ function rockSurface(p, R) {
       craters.push([d[0], d[1], d[2], s, dep, Math.cos(Math.min(3.1, s * 1.7))]); }
   const margin = 0.055 * R * Math.max(0.3, Math.min(1.5, Math.max(p.rough, p.craterDepth)));
   const Rcav = R - p.rockThick, bev = Math.max(1e-4, p.bevel / R);
+  // The thickness floor follows a smooth dome (a spheroid through the cavity's equator and the rim of its
+  // flat ceiling) rather than the cavity itself, so it never presses the top of the rock into a flat plateau.
+  const rimR = (1 / SIN_TH - T_RATIO) * TAN_TH * Rcav, capH = T_RATIO * Rcav;
+  const domeB = capH / Math.sqrt(1 - (rimR / Rcav) ** 2), ia2 = 1 / (Rcav * Rcav), ib2 = 1 / (domeB * domeB);
+  const dome = (z) => Math.max(cav(z, Rcav), 1 / Math.sqrt((1 - z * z) * ia2 + z * z * ib2));
   return (x, y, z, rIn, d) => {
     const base = cav(z, Rcav);
     let r = R * (1 + 0.05 * z * z);
     for (const [lx, ly, lz, a, s] of lumps) { const an = Math.acos(Math.max(-1, Math.min(1, x * lx + y * ly + z * lz))) / s; r += a * Math.exp(-an * an); }
-    r = Math.max(r, base + MIN_WALL + margin);
+    r = Math.max(r, dome(z) + MIN_WALL + margin);
     for (const [kx, ky, kz, ph, a] of waves) r += a * Math.sin(x * kx + y * ky + z * kz + ph);
     for (const [cx, cy, cz, s, dep, cmin] of craters) {
       const c = x * cx + y * cy + z * cz; if (c < cmin) continue;
