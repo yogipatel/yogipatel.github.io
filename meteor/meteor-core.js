@@ -16,7 +16,8 @@ export const DEFAULTS = {
   crackDepth: 1.6,    // mm of rock at the crack edge
   bevel: 5,           // mm, how far the surface slopes down toward a crack
   edgeStep: 0.5,      // mm of red and of orange showing on each side of a crack
-  shell: 1.2,         // mm, red / orange shell thickness
+  shell: 1.6,         // mm, red / orange shell thickness
+  band: 3,            // mm above the seam where the red / orange shells stay solid, so they print as one piece
   clearance: 0.2,     // mm gap between nested parts
   overhang: 45,       // deg, steepest overhang allowed on a crack's upper wall (90 = no limit)
   supportFree: 1,     // 1: cracks only run toward the equator, forks branch downward, cracks never cross
@@ -348,7 +349,8 @@ export function generate(params, detail = 6, innerDetail = Math.min(detail, 6)) 
   };
   const parts = []; let removed = 0;
   for (const top of [true, false]) {
-    const cutFor = (extra, hemi = hemisphere(innerDetail, top), d = boltDistance(hemi.verts, bolts.segs)) => { const s = new Float32Array(d.length); for (let i = 0; i < s.length; i++) s[i] = d[i] + extra;
+    const cutFor = (extra, hemi = hemisphere(innerDetail, top), d = boltDistance(hemi.verts, bolts.segs), band = 0) => { const s = new Float32Array(d.length);
+      for (let i = 0; i < s.length; i++) s[i] = band > 0 ? Math.max(d[i] + extra, band - Math.abs(hemi.verts[i * 3 + 2])) : d[i] + extra;
       const r = largestPiece(clip(hemi, s)); removed += r.removed; return r.mesh; };
     const build = (dom, fOut, fIn) => { const n = dom.verts.length / 3, o = new Float32Array(n), q = new Float32Array(n), v = dom.verts;
       for (let i = 0; i < n; i++) { q[i] = fIn(v[i * 3], v[i * 3 + 1], v[i * 3 + 2], i); o[i] = fOut(v[i * 3], v[i * 3 + 1], v[i * 3 + 2], q[i], i); }
@@ -356,8 +358,8 @@ export function generate(params, detail = 6, innerDetail = Math.min(detail, 6)) 
     const rockDom = cutFor(0, hemisphere(detail, top)), dRock = boltDistance(rockDom.verts, bolts.segs);
     const geoms = [
       build(rockDom, (x, y, z, rIn, i) => surf(x, y, z, rIn, Math.max(0, dRock[i])), (x, y, z) => cav(z, Rcav) + (key(x, y, z, -0.8, Rcav) ? KEY_NOTCH : 0)),
-      build(cutFor(p.edgeStep / R), (x, y, z) => cav(z, r1) + (key(x, y, z, KEY_M, Rcav) ? KEY_RIB : 0), (x, y, z) => cav(z, r1 - p.shell) + (key(x, y, z, 2 * KEY_M, Rcav) ? KEY_NOTCH : 0)),
-      build(cutFor(2 * p.edgeStep / R), (x, y, z) => cav(z, r2) + (key(x, y, z, 3 * KEY_M, Rcav) ? KEY_RIB : 0), (x, y, z) => cav(z, r2 - p.shell) + (key(x, y, z, 4 * KEY_M, Rcav) ? KEY_NOTCH : 0)),
+      build(cutFor(p.edgeStep / R, undefined, undefined, p.band / r1), (x, y, z) => cav(z, r1) + (key(x, y, z, KEY_M, Rcav) ? KEY_RIB : 0), (x, y, z) => cav(z, r1 - p.shell) + (key(x, y, z, 2 * KEY_M, Rcav) ? KEY_NOTCH : 0)),
+      build(cutFor(2 * p.edgeStep / R, undefined, undefined, p.band / r2), (x, y, z) => cav(z, r2) + (key(x, y, z, 3 * KEY_M, Rcav) ? KEY_RIB : 0), (x, y, z) => cav(z, r2 - p.shell) + (key(x, y, z, 4 * KEY_M, Rcav) ? KEY_NOTCH : 0)),
       build(hemisphere(innerDetail, top), (x, y, z) => cav(z, r3) + (key(x, y, z, 5 * KEY_M, Rcav) ? KEY_RIB : 0), (x, y, z) => cav(z, r3 - 2.4)),
     ];
     geoms.forEach((geom, i) => parts.push({ ...LAYERS[i], layer: i, top, geom, ...measure(geom) }));

@@ -143,6 +143,7 @@ const CONTROLS = {
   'g-fit': [
     ['edgeStep', 'Red and orange edge', 0.2, 1.2, 0.05, 'mm', 'How much of each colour shows beside the yellow'],
     ['shell', 'Red and orange thickness', 1, 2.4, 0.1, 'mm'],
+    ['band', 'Solid band at the seam', 0, 8, 0.5, 'mm', 'The red and orange shells stay solid this far above the seam, so each prints as one piece instead of loose slivers between cracks'],
     ['clearance', 'Gap between parts', 0.1, 0.4, 0.02, 'mm', 'Raise it if your prints fit tightly'],
   ],
 };
@@ -190,7 +191,9 @@ $('reset').onclick = () => { state.params = { ...DEFAULTS }; state.colors = { ..
 // A code packs every setting as its slider position (plus the two seeds and the four colours) into
 // varints, written in base 32 with letters and digits only, so it also works as a #link.
 const SLIDERS = Object.values(CONTROLS).flat().map(([k, , min, max, step]) => ({ k, min, max, step }));
-const B32 = '0123456789abcdefghjkmnpqrstvwxyz', CODE_V = 1;
+const B32 = '0123456789abcdefghjkmnpqrstvwxyz', CODE_V = 2;
+// Settings added after version 1 codes, with the value that rebuilds an old meteor exactly.
+const ADDED_V2 = { band: 0 };
 const snap = ({ min, max, step }, v) => Math.max(0, Math.min(Math.round((max - min) / step), Math.round((v - min) / step)));
 const fromIdx = ({ min, step }, i) => +(min + i * step).toFixed(4);
 function normalize(p) { for (const s of SLIDERS) p[s.k] = fromIdx(s, snap(s, p[s.k]));
@@ -212,9 +215,9 @@ function decode(code) {
     acc = acc << 5 | v; bits += 5; if (bits >= 8) { bytes.push(acc >>> (bits - 8) & 255); bits -= 8; acc &= (1 << bits) - 1; } }
   let pos = 0; const next = () => { let n = 0, m = 1, b; do { if (pos >= bytes.length) throw 0; b = bytes[pos++]; n += (b & 127) * m; m *= 128; } while (b & 128); return n; };
   try {
-    if (next() !== CODE_V) return null;
+    const ver = next(); if (ver < 1 || ver > CODE_V) return null;
     const params = { ...DEFAULTS, rockSeed: next(), boltSeed: next() };
-    for (const s of SLIDERS) { const i = next(); if (i > Math.round((s.max - s.min) / s.step)) return null; params[s.k] = fromIdx(s, i); }
+    for (const s of SLIDERS) { if (ver < 2 && s.k in ADDED_V2) { params[s.k] = ADDED_V2[s.k]; continue; } const i = next(); if (i > Math.round((s.max - s.min) / s.step)) return null; params[s.k] = fromIdx(s, i); }
     const colors = { ...COLORS0 };
     if (bytes.length - pos >= 12) for (const id of Object.keys(COLORS0)) colors[id] = '#' + [0, 1, 2].map(() => bytes[pos++].toString(16).padStart(2, '0')).join('');
     return { params, colors };
